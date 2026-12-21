@@ -7,11 +7,10 @@ del dataset sono presenti 50 colonne, tra cui molti identificatori, etichette o 
 - kepid: identificativo della stella osservata 
 - kepoi_name: codice dell'oggetto d'interesse 
 - kepler_name: nome ufficiale assegnato a un pianeta
-- koi_disposition: classificazione (CONFIRMED, CANDIDATE, FALSE POSITIVE)
-- koi_pdisposition: classificazione della pipeline (VARIABLE TARGET)
+- koi_disposition: classificazione (CONFIRMED, CANDIDATE, FALSE POSITIVE) --> Classificazione riportata dall'Exoplanet Archive che non verrà inclusa nelle features da prendere in considerazione 
+- koi_pdisposition: classificazione della pipeline (VARIABLE TARGET) --> Classificazione basata sui dati Kepler e sul processo di valutazione dei KOI. questa è quella che useremo per addestrare il modello 
 - koi_score: punteggio di affidabilità della classificazione 
 
-spiegare la differenza tra koi_disposition e koi_pdisposition 
 
 i falsi positivi vengono segnalati con 4 variabili binarie:
 - koi_fpflag_nt: il segnale non compatibile con un vero transito planetario 
