@@ -1,0 +1,872 @@
+\documentclass[conference,compsoc]{IEEEtran}
+
+% Packages
+\usepackage[nocompress]{cite}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\urlstyle{same}
+
+% Custom commands
+\newcommand{\fone}{\ensuremath{F_1}}
+
+\begin{document}
+
+% ============================================================
+% TITLE AND AUTHOR
+% ============================================================
+
+\title{How Data Preparation Affects the Classification\\
+of Kepler Exoplanet Candidates}
+
+\author{
+    \IEEEauthorblockN{Camilla Iocca}
+    \IEEEauthorblockA{
+        Machine Learning and Data Mining\\
+        University of Bologna, Italy
+    }
+}
+
+\maketitle
+
+% ============================================================
+% ABSTRACT
+% ============================================================
+
+\begin{abstract}
+
+A classifier that screens potential planetary transits must
+retain promising signals while limiting the number of false
+alarms. We investigated how data preparation affects this
+trade-off using 9,564 Kepler Objects of Interest from 8,214
+stars. Following CRISP-DM, we examined missing measurements,
+removed redundant predictors and compared a decision tree
+with a multilayer perceptron (MLP).
+
+We kept all signals from each star together during validation
+and testing. Standardizing the inputs of a fixed MLP raised
+its mean validation \fone{} for candidates from 0.7052 to
+0.8210. A logarithmic transformation reduced skewness
+considerably but yielded a similar score of 0.8206.
+
+On 1,902 test signals, the selected MLP achieved an \fone{}
+of 0.8218 compared with 0.7850 for the tree. It retained
+28 more Kepler candidates and raised 40 fewer false alarms.
+These results quantify how well the models reproduce Kepler's
+classifications on stars excluded from training.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+
+Kepler, exoplanet candidates, data preprocessing,
+feature selection, classification
+
+\end{IEEEkeywords}
+
+% ============================================================
+% 1. INTRODUCTION
+% ============================================================
+
+\section{Introduction}
+
+A planet passing in front of its host star causes a temporary
+dip in the star's observed brightness. Eclipsing binary stars
+can produce similar patterns in Kepler light curves
+\cite{thompson}. For astronomers deciding which signals deserve
+closer inspection, the challenge is to narrow the list without
+overlooking promising candidates.
+
+\emph{How effectively can machine learning algorithms
+distinguish exoplanet candidates from false positives using
+Kepler mission data?}
+
+We address this question using measurements that describe
+individual transit signals and their host stars. The task is
+retrospective. A correct prediction means that a model agrees
+with the Kepler pipeline \cite{koi}. Confirming the presence
+of a planet requires additional evidence.
+
+We follow the CRISP-DM methodology \cite{crisp}, with
+particular attention to the decisions made before fitting a
+classifier. We first examine which signals would be lost if
+we discarded incomplete records. We then assess whether a
+decision tree can retain its predictive performance with half
+as many inputs.
+
+Finally, we use a fixed multilayer perceptron (MLP) to
+separate the effect of standardization from that of reducing
+skewness. We compare the models by counting missed candidates
+and false alarms.
+
+% ============================================================
+% 2. BUSINESS AND DATA UNDERSTANDING
+% ============================================================
+
+\section{Business and Data Understanding}
+
+% ------------------------------------------------------------
+% 2.1 Screening decision
+% ------------------------------------------------------------
+
+\subsection{The Screening Decision}
+
+A team could retain every candidate by reviewing every
+signal, but this would defeat the purpose of screening.
+
+Recall measures the share of Kepler candidates that reach
+the review list. Precision measures the share of listed
+signals that Kepler classified as candidates.
+
+Our primary metric is their harmonic mean, \fone{}.
+A missed candidate could be lost to follow-up, whereas a
+false alarm consumes observing time.
+
+% ------------------------------------------------------------
+% 2.2 Dataset and target variable
+% ------------------------------------------------------------
+
+\subsection{Catalogue and Target}
+
+The \emph{Kepler Exoplanet Search Results} dataset
+\cite{data} contains 9,564 records and 50 columns. Each
+row represents a Kepler Object of Interest (KOI).
+
+The target field \texttt{koi\_pdisposition} identifies
+4,496 candidates (the positive class) and 5,068 false
+positives. We call the latter \emph{rejected signals} to
+distinguish the label from a model error.
+
+The separate field \texttt{koi\_disposition} can also
+record a confirmed planet \cite{koi}. In this snapshot,
+45 objects marked as confirmed in the archive carry a
+rejected label in the Kepler field.
+
+We kept the original pipeline labels for all records,
+including these cases, to maintain a consistent prediction
+task.
+
+% ------------------------------------------------------------
+% 2.3 Train-test split
+% ------------------------------------------------------------
+
+\subsection{Separating Stars Across Partitions}
+
+Of the 8,214 distinct stars, 938 contribute more than one
+signal. Two signals from the same star may share stellar
+temperature, radius and other measurements.
+
+A random split by row could therefore give the model
+information about a test star during training.
+
+We grouped rows by stellar identifier (\texttt{kepid}) and
+randomly reserved 20\% of the stars for testing. The training
+partition contained 7,662 signals from 6,571 stars, leaving
+1,902 signals from 1,643 different stars for testing.
+
+Within the training partition we created five stratified
+group folds to keep class proportions similar while
+preserving stellar groups. We verified that the two sides
+of every split had no stars in common.
+
+% ============================================================
+% 3. DATA PREPARATION
+% ============================================================
+
+\section{Data Preparation}
+
+% ------------------------------------------------------------
+% 3.1 Feature exclusion and data leakage
+% ------------------------------------------------------------
+
+\subsection{Which Fields Are Available at Prediction Time?}
+
+We assumed that the transit fit and stellar measurements
+were available when a signal reached the classifier.
+
+We removed four identifiers and names, the archive
+disposition, the disposition score and four flags that
+record the reasons for rejecting a signal. Using those
+flags would allow the classifier to reconstruct parts of
+the decision it was asked to predict.
+
+We also excluded the catalogue delivery name and two
+entirely empty uncertainty columns for equilibrium
+temperature.
+
+These exclusions left 36 predictors. We retained measurement
+uncertainties, sky coordinates and the event number associated
+with a detected signal.
+
+The event number identifies the order of a detection around
+a star, so its usefulness may depend on how the survey
+processes signals.
+
+% ------------------------------------------------------------
+% 3.2 Missing values
+% ------------------------------------------------------------
+
+\subsection{Missing Measurements}
+
+Across the 36 predictors, no single column had more than
+5\% of its training values missing. Nevertheless, 644 rows
+(8.41\%) lacked at least one value.
+
+Checking the affected rows showed that eight measurements,
+including transit depth, estimated planetary radius and
+stellar temperature, were missing together for the same
+288 signals.
+
+% Table 1 - Missing values
+
+\begin{table}[t]
+
+\caption{Effect of deleting incomplete training records}
+\label{tab:missing}
+
+\centering
+\footnotesize
+
+\begin{tabular*}{\columnwidth}
+{@{\extracolsep{\fill}}lrrrr@{}}
+
+\toprule
+
+Kepler label & Total & Removed & Removed (\%) & Kept \\
+
+\midrule
+
+Candidate    & 3,626 & 111 & 3.06  & 3,515 \\
+Rejected     & 4,036 & 533 & 13.21 & 3,503 \\
+
+\midrule
+
+All signals  & 7,662 & 644 & 8.41  & 7,018 \\
+
+\bottomrule
+
+\end{tabular*}
+
+\end{table}
+
+Table~\ref{tab:missing} shows why the pattern matters.
+The removal rate for rejected signals was more than four
+times that for candidates. Deleting these rows would raise
+the candidate share from 47.32\% to 50.09\%.
+
+The resulting sample would appear almost balanced because
+it had selectively lost observations.
+
+We retained every row and replaced each missing value with
+the median of its feature. The median is relatively
+insensitive to extreme values, although imputation cannot
+recover the individual measurements or explain why they
+were missing.
+
+% ------------------------------------------------------------
+% 3.3 Outliers and logarithmic transformation
+% ------------------------------------------------------------
+
+% Figure 1 - Distribution of planetary radii
+
+\begin{figure}[t]
+
+\centering
+
+\IfFileExists{radius.pdf}{
+    \includegraphics[width=\columnwidth]{radius.pdf}
+}{
+    \fbox{
+        \parbox[c][3.8cm][c]{0.94\columnwidth}{
+            \centering
+            Planetary radius distribution\\
+            Insert figure here
+        }
+    }
+}
+
+\caption{Distribution of estimated radii among training
+signals with a recorded radius. Each curve gives the share
+of its class at or below a given radius. Dots mark the
+medians.}
+
+\label{fig:radius}
+
+\end{figure}
+
+\subsection{Extreme Values and Skewness}
+
+Figure~\ref{fig:radius} illustrates why a single rule for
+removing unusually large values could distort the sample.
+
+The median estimated radius was 2.00 Earth radii for
+candidates and 7.24 for rejected signals. The upper
+quartiles were even further apart, at 2.94 and 42.48
+Earth radii, respectively.
+
+A large fitted radius can help identify a signal that is
+poorly explained by a planetary transit. We therefore
+retained extreme observations and examined whether
+compressing the upper tails helped the MLP.
+
+We applied $\ln(1+x)$ to five nonnegative measurements,
+allowing zero values to remain zero.
+
+Table~\ref{tab:skew} reports sample skewness after median
+imputation in the training partition. Orbital period showed
+the largest change. Whether this improvement in symmetry
+also helped classification was a separate empirical
+question.
+
+% Table 2 - Skewness comparison
+
+\begin{table}[t]
+
+\caption{Training skewness before and after the
+logarithmic transformation}
+
+\label{tab:skew}
+
+\centering
+\footnotesize
+
+\begin{tabular*}{\columnwidth}
+{@{\extracolsep{\fill}}lrr@{}}
+
+\toprule
+
+Predictor & Original & After $\ln(1+x)$ \\
+
+\midrule
+
+Orbital period              & 86.59 & 0.62 \\
+Estimated planetary radius  & 47.75 & 1.55 \\
+Transit depth               & 5.42  & 1.20 \\
+Incident stellar flux       & 49.05 & 0.21 \\
+Transit signal-to-noise ratio & 5.44 & 1.32 \\
+
+\bottomrule
+
+\end{tabular*}
+
+\end{table}
+
+% ------------------------------------------------------------
+% 3.4 Spearman correlation
+% ------------------------------------------------------------
+
+\subsection{Redundancy and Feature Selection}
+
+We inspected pairs of predictors with an absolute Spearman
+correlation of at least 0.90.
+
+Since Spearman correlation compares ranks, two variables
+can order the observations almost identically while
+describing different quantities. For example, equilibrium
+temperature and incident flux had a correlation of 0.9972.
+
+We retained both and used the threshold only to flag pairs
+for inspection.
+
+For orbital period, transit epoch, transit duration and
+transit depth, the upper and lower uncertainty columns had
+opposite rankings.
+
+We checked the original training values directly. In each
+pair, the two columns were missing on exactly the same rows,
+and every observed lower uncertainty was the negative of
+its upper counterpart.
+
+Removing the four lower uncertainty columns left 32
+predictors without losing any of these measurements.
+
+% ------------------------------------------------------------
+% 3.5 Mutual Information and feature selection
+% ------------------------------------------------------------
+
+\subsection{Would Half the Predictors Suffice?}
+
+We ranked the predictors by mutual information, which
+estimates how much knowing the value of one feature reduces
+uncertainty about the class.
+
+In the exploratory training analysis, the estimated radius
+and its two uncertainty bounds ranked highest.
+
+Their prominence also illustrates a limitation of a
+univariate ranking. Several of the highest scores can come
+from measurements of the same quantity.
+
+A low score can conceal a useful interaction with another
+variable, so we tested the effect of keeping only the 16
+highest-ranked features.
+
+We treated the event number as discrete and the remaining
+inputs as continuous. We used the same reference tree for
+both feature sets, limiting its depth to five and requiring
+at least 15 observations per leaf.
+
+Within each fold we recalculated the medians and the
+ranking using only the training portion.
+
+The tree using all 32 predictors achieved a higher candidate
+\fone{} in each of the five folds, averaging 0.8023 compared
+with 0.7970 for the top 16.
+
+The advantage ranged from about 0.0002 to 0.0100. Given
+this small but consistent advantage, we kept the 32
+predictors for both models.
+
+This comparison directly supports the choice for the
+reference tree. The best subset for the MLP remains an
+open question.
+
+% ============================================================
+% 4. MODELING AND VALIDATION
+% ============================================================
+
+\section{Modeling and Validation}
+
+We implemented both classifiers in scikit-learn
+\cite{sklearn} using a fixed random seed of 42.
+
+We reused the same five folds for all comparisons so that
+each configuration faced the same validation stars.
+
+Each pipeline started from the selected raw columns and
+learned its imputation and scaling parameters within each
+training fold.
+
+We used mean validation \fone{} for model selection and
+inspected the gap between training and validation scores
+for signs of overfitting.
+
+% ------------------------------------------------------------
+% 4.1 Decision Tree
+% ------------------------------------------------------------
+
+\subsection{Decision Tree}
+
+The tree splits a feature at a threshold, so changing the
+units of a feature preserves the ordering used to construct
+the splits.
+
+We used median imputation alone and evaluated all nine
+combinations of maximum depth (3, 5 or 8) and minimum
+observations per leaf (5, 15 or 30).
+
+Trees limited to depth three achieved validation scores
+near 0.778 across all leaf sizes.
+
+At depth eight, allowing leaves of five observations gave
+the highest training score (0.8607) but a validation score
+of 0.8064.
+
+Increasing the minimum to 30 lowered training \fone{} to
+0.8366 and raised validation \fone{} to 0.8122, the
+highest score in the grid.
+
+We selected this configuration because it allowed more
+successive decisions while requiring each leaf to represent
+a larger group of signals.
+
+% ------------------------------------------------------------
+% 4.2 MLP preprocessing comparison
+% ------------------------------------------------------------
+
+\subsection{How Preprocessing Affected the MLP}
+
+The MLP forms weighted sums of its inputs. A large
+numerical range in one feature can therefore affect the
+size of the updates to its weights during training.
+This makes the choice of scale particularly relevant for
+the network.
+
+We fixed the network at one hidden layer of 16 neurons with
+rectified linear activation, the Adam optimizer and an L2
+penalty of $\alpha=0.0001$.
+
+To compare preprocessing strategies, we allowed up to
+1,000 epochs for each fit. For each fold, we recorded
+candidate \fone{} on both the training and validation stars,
+together with the number of epochs completed.
+
+Standardization centered each predictor on its training
+mean and divided by its training standard deviation.
+
+In the complete pipeline, the logarithmic transformation
+preceded standardization.
+
+% Table 3 - Preprocessing comparison
+
+\begin{table}[t]
+
+\caption{MLP preprocessing comparison across five folds.
+SD denotes the standard deviation of validation \fone{}.}
+
+\label{tab:prep}
+
+\centering
+\footnotesize
+
+\begin{tabular*}{\columnwidth}
+{@{\extracolsep{\fill}}lrrrr@{}}
+
+\toprule
+
+Preprocessing & Train \fone & Val. \fone & SD & Epochs \\
+
+\midrule
+
+Median only
+& 0.7144 & 0.7052 & 0.0531 & 92.2 \\
+
+Median + scaling
+& 0.8523 & 0.8210 & 0.0086 & 465.4 \\
+
+Median + log + scaling
+& 0.8572 & 0.8206 & 0.0087 & 382.2 \\
+
+\bottomrule
+
+\end{tabular*}
+
+\end{table}
+
+Standardization produced the largest improvement in the
+experiment (Table~\ref{tab:prep}). It raised mean validation
+\fone{} by 0.1158 and reduced the variation across folds.
+
+The unscaled network stopped after only 92.2 epochs on
+average, yet it had the lowest validation score.
+
+% Verify this paragraph against the final notebook outputs
+% before submitting the paper.
+
+A second execution in a different environment yielded
+0.7397 for this configuration, while both scaled scores
+agreed to four decimal places. The size of the gain thus
+varied across runs, but the ordering was consistent.
+
+Despite the large reductions in skewness, adding the
+logarithm changed validation \fone{} by only $-0.0004$.
+
+The complete pipeline reached the stopping criterion in
+382.2 epochs on average, down from 465.4 with
+standardization alone.
+
+We retained the complete pipeline for tuning because it
+achieved similar validation performance in about 18\%
+fewer epochs. All 15 fits stopped before the limit, and
+we did not measure execution time.
+
+% ------------------------------------------------------------
+% 4.3 MLP hyperparameter tuning
+% ------------------------------------------------------------
+
+\subsection{Network Architecture and Regularization}
+
+We compared one hidden layer of 16 or 32 neurons with two
+layers of 32 and 16 neurons.
+
+For each architecture, we tested two values of $\alpha$,
+which controls the penalty on large weights.
+
+Table~\ref{tab:grid} shows that the stronger penalty
+improved validation performance for all three architectures.
+
+% Table 4 - MLP hyperparameter tuning
+
+\begin{table}[t]
+
+\caption{MLP tuning results. The gap is training minus
+validation \fone{}. The selected configuration is in bold.}
+
+\label{tab:grid}
+
+\centering
+\footnotesize
+
+\begin{tabular*}{\columnwidth}
+{@{\extracolsep{\fill}}lrrrr@{}}
+
+\toprule
+
+Hidden units & $\alpha$ & Train \fone & Val. \fone & Gap \\
+
+\midrule
+
+16 & 0.0001 & 0.8572 & 0.8206 & 0.0366 \\
+
+32 & 0.0001 & 0.8849 & 0.8233 & 0.0616 \\
+
+32, 16 & 0.0001 & 0.9188 & 0.8049 & 0.1139 \\
+
+\midrule
+
+\textbf{16}
+& \textbf{0.1}
+& \textbf{0.8532}
+& \textbf{0.8261}
+& \textbf{0.0271} \\
+
+32 & 0.1 & 0.8709 & 0.8261 & 0.0448 \\
+
+32, 16 & 0.1 & 0.8988 & 0.8180 & 0.0808 \\
+
+\bottomrule
+
+\end{tabular*}
+
+\end{table}
+
+At the weaker penalty, doubling the width of the hidden
+layer slightly improved validation \fone{}, whereas adding
+a second layer produced the highest training score and
+the lowest validation score.
+
+This gap suggests that the deeper network learned patterns
+specific to the training observations.
+
+With $\alpha=0.1$, the 32-neuron network scored 0.826138
+and the 16-neuron network scored 0.826070.
+
+Given this small difference, we chose the 16-neuron model
+for its smaller training--validation gap and lower
+parameter count (545 versus 1,089).
+
+% ============================================================
+% 5. EVALUATION AND DISCUSSION
+% ============================================================
+
+\section{Evaluation and Discussion}
+
+% ------------------------------------------------------------
+% 5.1 Test set evaluation
+% ------------------------------------------------------------
+
+\subsection{Performance on Held-Out Stars}
+
+After selecting the configurations, we refitted both
+pipelines on all 7,662 training signals and evaluated them
+on the 1,902 test signals.
+
+The final MLP reached its stopping criterion after 313 of
+the 1,000 available epochs.
+
+The test set contained 870 candidates and 1,032 rejected
+signals. The MLP achieved higher scores on all four metrics
+(Table~\ref{tab:test}), with an advantage of 3.68 percentage
+points in candidate \fone{}.
+
+% Table 5 - Final test performance
+
+\begin{table}[t]
+
+\caption{Test performance. Precision, recall and \fone{}
+refer to the candidate class.}
+
+\label{tab:test}
+
+\centering
+\footnotesize
+
+\begin{tabular*}{\columnwidth}
+{@{\extracolsep{\fill}}lrrrr@{}}
+
+\toprule
+
+Model & Accuracy & Precision & Recall & \fone \\
+
+\midrule
+
+Decision Tree & 0.7976 & 0.7633 & 0.8080 & 0.7850 \\
+
+MLP & 0.8333 & 0.8042 & 0.8402 & 0.8218 \\
+
+\bottomrule
+
+\end{tabular*}
+
+\end{table}
+
+% Figure 2 - Confusion matrices
+
+\begin{figure}[t]
+
+\centering
+
+\IfFileExists{confusion.pdf}{
+    \includegraphics[width=\columnwidth]{confusion.pdf}
+}{
+    \fbox{
+        \parbox[c][3.3cm][c]{0.94\columnwidth}{
+            \centering
+            Confusion matrices\\
+            Insert figure here
+        }
+    }
+}
+
+\caption{Test confusion matrices. Rows show Kepler labels
+and columns show predictions. The lower left cell counts
+missed candidates and the upper right cell counts false
+alarms.}
+
+\label{fig:cm}
+
+\end{figure}
+
+The confusion matrices in Fig.~\ref{fig:cm} show how these
+differences would affect a review list.
+
+The tree flagged 921 signals, of which 703 were Kepler
+candidates. The MLP flagged 909 signals and retained 731
+candidates.
+
+Its list was therefore 12 entries shorter while containing
+28 more candidates. The number of false alarms fell from
+218 to 178, and missed candidates fell from 167 to 139.
+
+% ------------------------------------------------------------
+% 5.2 Interpretation of classification errors
+% ------------------------------------------------------------
+
+\subsection{Implications for Screening}
+
+Compared with the tree, the MLP reduced missed candidates
+by 16.8\% and false alarms by 18.3\%.
+
+Even so, roughly one in six catalogue candidates would
+still be absent from its list. The harmonic mean gives
+precision and recall equal weight, but it does not quantify
+the scientific cost of overlooking a signal.
+
+A follow-up study could examine how many additional
+signals a reviewer would need to inspect to reach a
+specified recall.
+
+Choosing such a threshold would require an explicit
+review budget and a fresh evaluation. We made no changes
+to thresholds, preprocessing or model settings after
+examining test performance.
+
+% ------------------------------------------------------------
+% 5.3 Limitations
+% ------------------------------------------------------------
+
+\subsection{Limits of the Comparison}
+
+We used a single split and one random seed. Reusing the
+validation folds for several decisions may favor
+configurations that happen to perform well on those folds.
+
+An initial exploration included the full catalogue before
+we repeated the analysis on the training partition.
+
+Although the fitted pipelines excluded test stars, the
+earlier exploration limits the independence of the final
+assessment.
+
+The predictors also include quantities derived by the
+Kepler pipeline. A model could learn survey-specific
+patterns that transfer poorly to another mission.
+
+Any operational use would require validation on a separate
+catalogue and a review of which predictors are available
+at the time of screening.
+
+% ------------------------------------------------------------
+% 5.4 Deployment
+% ------------------------------------------------------------
+
+\subsection{Deployment Considerations}
+
+The project repository contains the notebooks for the
+retrospective screening experiment \cite{repo}.
+
+A practical deployment would need to preserve the fitted
+medians, input order and scaling parameters together with
+the classifier.
+
+A reviewer could then examine the suggested candidates
+alongside their original measurements and flag signals
+for which several inputs had been imputed.
+
+This study stops at retrospective evaluation.
+
+% ============================================================
+% 6. CONCLUSION
+% ============================================================
+
+\section{Conclusion}
+
+The MLP recovered 84.02\% of Kepler candidates on held-out
+stars while generating fewer false alarms than the tree.
+
+The clearest gain came from standardization. The logarithmic
+transformation produced more symmetric inputs without
+improving candidate \fone{}, and removing half of the
+predictors slightly reduced the tree's performance.
+
+These findings illustrate why we evaluated preprocessing
+decisions against the screening objective as well as against
+descriptive statistics.
+
+% ============================================================
+% REFERENCES
+% ============================================================
+
+\begin{thebibliography}{00}
+
+\bibitem{thompson}
+
+S. E. Thompson \emph{et al.},
+``Planetary candidates observed by Kepler. VIII.
+A fully automated catalog with measured completeness
+and reliability based on Data Release 25,''
+\emph{Astrophys. J. Suppl. Ser.},
+vol. 235, no. 2, Art. no. 38, 2018,
+doi: 10.3847/1538-4365/aab4f9.
+
+\bibitem{koi}
+
+NASA Exoplanet Archive,
+``Data columns in Kepler Objects of Interest table.''
+[Online]. Available:
+\url{https://exoplanetarchive.ipac.caltech.edu/docs/API_kepcandidate_columns.html}
+
+\bibitem{crisp}
+
+P. Chapman \emph{et al.},
+\emph{CRISP-DM 1.0: Step-by-Step Data Mining Guide}.
+SPSS, 2000.
+
+\bibitem{data}
+
+NASA,
+``Kepler Exoplanet Search Results,''
+Kaggle, dataset.
+[Online]. Available:
+\url{https://www.kaggle.com/datasets/nasa/kepler-exoplanet-search-results}
+
+\bibitem{sklearn}
+
+F. Pedregosa \emph{et al.},
+``Scikit-learn: Machine learning in Python,''
+\emph{J. Mach. Learn. Res.},
+vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{repo}
+
+C. Iocca,
+``Kepler exoplanet classification,''
+project notebooks.
+[Online]. Available:
+\url{https://github.com/Camilla-Iocca/kepler-exoplanet-classification}
+
+\end{thebibliography}
+
+\end{document}
